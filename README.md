@@ -3,55 +3,43 @@
 A submission goes through the `/analyze` endpoint, where it is scored by two signals. A weighted average of the two scores is taken to produce a confidence score. That confidence score is mapped to a transparency label. The result is logged. A user can appeal via `/appeal`, which changes the record's status to `under_review` and logs the appeal.
 
 ```
-                          ┌─────────────────────────┐
-                          │   Client (curl / HTTP)  │
-                          │   sends JSON requests   │
-                          └────────────┬────────────┘
-                                       │
-                                       ▼
-┌──────────────────────────────────────────────────────────────────┐
-│                        Flask App  (app.py, :5001)                  │
-│                                                                    │
-│   Flask-Limiter (in-memory, per client IP)                        │
-│   ┌──────────────────────────────────────────────────────────┐  │
-│   │  POST /analyze   10/min, 100/hr                            │  │
-│   │  POST /appeal     5/min,  30/hr                            │  │
-│   │  GET  /log       30/min                                    │  │
-│   └──────────────────────────────────────────────────────────┘  │
-│                                                                    │
-│  POST /analyze                                                     │
-│    │                                                               │
-│    ├─► signals/llm.py:get_llm_score ──────────► Groq API (extern) │
-│    │        returns p_llm ∈ [0,1]                                  │
-│    │                                                               │
-│    ├─► signals/heuristic.py:get_heuristic_score   (pure Python)   │
-│    │        avg(burstiness, lexical_diversity) = p_heur ∈ [0,1]   │
-│    │                                                               │
-│    └─► Combiner  (in app.py)                                       │
-│           score = 0.7·p_llm + 0.3·p_heur                          │
-│           disagreement = |p_llm − p_heur| > 0.4                    │
-│           label: ≤0.4 human · 0.4–0.6 uncertain · ≥0.6 AI          │
-│                  (disagreement → forced "Uncertain")               │
-│           │                                                        │
-│           └─► log_entry(...)  ──┐                                  │
-│                                 │                                  │
-│  POST /appeal                   │                                  │
-│    │  {content_id, creator_reasoning}                             │
-│    ├─► update_status(content_id, "under_review") ─┤               │
-│    └─► log_entry(appeal + original_decision)  ────┤               │
-│                                 │                                  │
-│  GET /log ──► get_log() ────────┤                                  │
-│                                 │                                  │
-└─────────────────────────────────┼──────────────────────────────────┘
-                                  │
-                                  ▼
                     ┌──────────────────────────────┐
-                    │  audit.py  →  audit_log.jsonl │
-                    │  (append-only JSONL = storage)│
-                    │                               │
-                    │  log_entry / get_log          │
-                    │  update_status (rewrites file)│
-                    └──────────────────────────────┘
+                    │    Client  (curl / HTTP)     │
+                    │    sends JSON requests       │
+                    └──────────────┬───────────────┘
+                                   │
+                                   ▼
+┌──────────────────────────────────────────────────────────────────┐
+│                  Flask App  (app.py, port 5001)                  │
+├──────────────────────────────────────────────────────────────────┤
+│  Rate limits (Flask-Limiter, per IP)                             │
+│    POST /analyze   10/min, 100/hr                                │
+│    POST /appeal     5/min,  30/hr                                │
+│    GET  /log       30/min                                        │
+├──────────────────────────────────────────────────────────────────┤
+│  POST /analyze                                                   │
+│    1. signals/llm.py       → p_llm  ∈ [0,1]   via Groq API       │
+│    2. signals/heuristic.py → p_heur ∈ [0,1]   (pure Python)      │
+│    3. score = 0.7·p_llm + 0.3·p_heur                             │
+│       ≤ 0.4   →  Likely human-written                            │
+│       0.4–0.6 →  Uncertain                                       │
+│       ≥ 0.6   →  Likely AI-generated                             │
+│    4. log_entry() → written to audit_log.jsonl                   │
+├──────────────────────────────────────────────────────────────────┤
+│  POST /appeal  { content_id, creator_reasoning }                 │
+│    1. update_status(content_id, "under_review")                  │
+│    2. log_entry(appeal + original_decision)                      │
+├──────────────────────────────────────────────────────────────────┤
+│  GET /log                                                        │
+│    get_log() → returns recent audit entries as JSON              │
+└──────────────────────────────────────────────────────────────────┘
+                                   │
+                                   ▼
+                   ┌────────────────────────────────────┐
+                   │     audit.py / audit_log.jsonl     │
+                   │     log_entry  ·  get_log          │
+                   │     update_status                  │
+                   └────────────────────────────────────┘
 ```
 
 ## Detection signals
@@ -60,7 +48,7 @@ My 2 signals are:
 
 1. LLM-based classification: Uses Groq to assess whether the text is likely human-written or AI generated, considers the overall semantics and writing patterns. The output is a probability between 0 (human-written) and 1 (AI generated). I chose it because AI models may already have built-in knowledge on whether an input is likely human or AI generated. The limitation of using AI to test whether something is AI is that it is not completely accurate - if AI can reliably test whether something is AI produced, then AI would also find a way to get around it, which is circular. 
 
-2. Stylometric heuristics: Assesses the sentence-length burstiness and lexical diversity of the text. Each is a score between 0 and 1. The output is the average of them. I chose it because it's distinct and more formulaic than AI-grading, which may give me a different view. The limitation of this is that it's simplistic.
+2. Stylometric heuristics: Assesses the sentence-length burstiness and lexical diversity of the text. Each is a score between 0 and 1. The output is the average of them. I chose it because it's distinct and more formulaic than AI-grading, so it may give me a different view. The limitation of this is that it's simplistic.
 
 ## Confidence scoring
 
