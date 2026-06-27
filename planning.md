@@ -38,7 +38,7 @@ Anyone who submitted text can submit an appeal. They can appeal by clicking an a
 
 ```
 ┌─────────────────────────────────────────────────────────────┐
-│                        Browser / Client                      │
+│                        Browser / Client                     │
 │                                                             │
 │   [Text Input Form]                                         │
 │         │                                                   │
@@ -47,9 +47,9 @@ Anyone who submitted text can submit an appeal. They can appeal by clicking an a
 │   [Results Page]                                            │
 │     • Label ("Likely AI", "Likely Human", "Uncertain")      │
 │     • Confidence score                                      │
-│     • [Appeal Button] ──────────────────────┐              │
-│                                             │              │
-└─────────────────────────────────────────────┼──────────────┘
+│     • [Appeal Button] ──────────────────────┐               │
+│                                             │               │
+└─────────────────────────────────────────────┼───────────────┘
                                               │ POST /appeal
                                               ▼
 ┌─────────────────────────────────────────────────────────────┐
@@ -57,22 +57,22 @@ Anyone who submitted text can submit an appeal. They can appeal by clicking an a
 │                                                             │
 │  /analyze endpoint                                          │
 │    │                                                        │
-│    ├──► Signal 1: Groq LLM call → p_llm ∈ [0,1]           │
-│    ├──► Signal 2: Stylometric heuristic → p_heur ∈ [0,1]  │
-│    └──► Combiner                                           │
-│           ├─ score = 0.7*p_llm + 0.3*p_heur               │
-│           └─► Label                                        │
-│                  ≤ 0.4  → "Likely Human"                   │
-│                  0.4–0.6 → "Uncertain"                     │
-│                  ≥ 0.6  → "Likely AI"                      │
+│    ├──► Signal 1: Groq LLM call → p_llm ∈ [0,1]             │
+│    ├──► Signal 2: Stylometric heuristic → p_heur ∈ [0,1]    │
+│    └──► Combiner                                            │
+│           ├─ score = 0.7*p_llm + 0.3*p_heur                 │
+│           └─► Label                                         │
+│                  ≤ 0.4  → "Likely Human"                    │
+│                  0.4–0.6 → "Uncertain"                      │
+│                  ≥ 0.6  → "Likely AI"                       │
 │                                                             │
 │  /appeal endpoint                                           │
-│    └──► Logs to appeals queue                              │
-│    └──► Status → "under_review"                            │
+│    └──► Logs to appeals queue                               │
+│    └──► Status → "under_review"                             │
 │                                                             │
-│  /appeals/queue  (human reviewer UI)                       │
-│    └──► Original text, score, appeal reason                │
-│    └──► [Approve] / [Deny]                                 │
+│  /appeals/queue  (human reviewer UI)                        │
+│    └──► Original text, score, appeal reason                 │
+│    └──► [Approve] / [Deny]                                  │
 │                                                             │
 └─────────────────────────────────────────────────────────────┘
           │
